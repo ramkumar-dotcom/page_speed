@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SpeedBoost Demo</title>
+  
+  <!-- ⚡ SPEEDBOOST LOADER - MUST BE FIRST! This intercepts scripts before they execute -->
+  <script data-speedboost-loader>
+    (function() {
+      'use strict';
+      
+      // Get config from injected settings or URL
+      var config = window.SPEEDBOOST_CONFIG || {};
+      var urlParams = new URLSearchParams(window.location.search);
+      var apiKey = config.apiKey || urlParams.get('key');
+      var serverUrl = config.serverUrl || 'http://localhost:5001';
+      var settings = config.settings || {};
+      
+      window.SPEEDBOOST_API_KEY = apiKey;
+      window.SPEEDBOOST_SERVER_URL = serverUrl;
+      window.PAGE_START_TIME = performance.now();
+      
+      // Only set up interception if deferJs is enabled
+      var deferEnabled = settings.deferJs === true;
+      var whitelist = settings.scriptWhitelist || [];
+      
+      // Queue for deferred scripts
+      window.__SPEEDBOOST_QUEUE__ = [];
+      window.__SPEEDBOOST_DEFER_ACTIVE__ = deferEnabled;
+      window.__SPEEDBOOST_WHITELIST__ = whitelist;
+      
+      if (deferEnabled) {
+        console.log('[SpeedBoost Loader] Defer mode ACTIVE - intercepting scripts');
+        
+        // Check if URL matches whitelist
+        function isWhitelisted(src) {
+          if (!src) return true; // inline scripts not blocked by loader
+          var srcLower = src.toLowerCase();
+          
+          for (var i = 0; i < whitelist.length; i++) {
+            var pattern = whitelist[i].toLowerCase().trim();
+            if (!pattern) continue;
+            
+            if (pattern.indexOf('*') !== -1) {
+              // Wildcard pattern
+              var regex = new RegExp(pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*'), 'i');
+              if (regex.test(srcLower)) return true;
+            } else {
+              // Partial match
+              if (srcLower.indexOf(pattern) !== -1) return true;
+            }
+          }
+          return false;
+        }
+        
+        // Override document.createElement to intercept script creation
+        var originalCreateElement = document.createElement.bind(document);
+        document.createElement = function(tagName) {
+          var element = originalCreateElement(tagName);
+          
+          if (tagName.toLowerCase() === 'script') {
+            // Mark loader-created scripts
+            element._speedboostTracked = true;
+          }
+          
+          return element;
+        };
+        
+        // Use MutationObserver to intercept scripts BEFORE they load
+        var observer = new MutationObserver(function(mutations) {
+          mutations.forEach(function(mutation) {
+            mutation.addedNodes.forEach(function(node) {
+              if (node.nodeName !== 'SCRIPT') return;
+              if (node.dataset.speedboostLoader) return; // Our loader
+              if (node.dataset.speedboostIgnore) return; // Explicitly ignored
+              if (node.dataset.speedboostLoaded) return; // Already loaded by us
+              if (node._speedboostProcessed) return;
+              
+              node._speedboostProcessed = true;
+              
+              var src = node.src || '';
+              
+              // Don't intercept speedboost scripts
+              if (src.indexOf('speedboost') !== -1) return;
+              
+              // Check whitelist
+              if (isWhitelisted(src)) {
+                console.log('[SpeedBoost Loader] ⚪ Whitelisted:', src.split('/').pop() || '(inline)');
+                return;
+              }
+              
+              // Block the script by removing src and changing type
+              var scriptInfo = {
+                src: src,
+                content: !src ? node.textContent : null,
+                type: node.type || 'text/javascript',
+                async: node.async,
+                defer: node.defer,
+                crossOrigin: node.crossOrigin,
+                integrity: node.integrity,
+                id: node.id
+              };
+              
+              if (src) {
+                // External script - prevent loading
+                node.type = 'text/blocked';
+                node.removeAttribute('src');
+                node.textContent = '/* SpeedBoost: Deferred */';
+                window.__SPEEDBOOST_QUEUE__.push(scriptInfo);
+                console.log('[SpeedBoost Loader] ⏳ Deferred:', src.split('/').pop());
+              }
+            });
+          });
+        });
+        
+        // Start observing immediately
+        observer.observe(document.documentElement, {
+          childList: true,
+          subtree: true
+        });
+        
+        // Store observer so main script can disconnect if needed
+        window.__SPEEDBOOST_OBSERVER__ = observer;
+      } else {
+        console.log('[SpeedBoost Loader] Defer mode OFF - scripts will load normally');
+      }
+      
+      // Load the main SpeedBoost script
+      if (apiKey) {
+        var script = originalCreateElement ? originalCreateElement('script') : document.createElement('script');
+        script.src = serverUrl + '/api/tool/speedboost.js?key=' + apiKey;
+        script.dataset.speedboostIgnore = 'true';
+        document.head.appendChild(script);
+      }
+    })();
+  </script>
+  
+  <!-- These external scripts will be DEFERRED by SpeedBoost when enabled -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.21/lodash.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.4/moment.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/axios/1.6.2/axios.min.js"></script>
+  
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f0f1a;
+      color: #e2e8f0;
+      line-height: 1.6;
+    }
+    .header {
+      background: linear-gradient(135deg, #6366f1, #a855f7);
+      padding: 3rem 2rem;
+      text-align: center;
+    }
+    .header h1 { font-size: 2.5rem; margin-bottom: 0.5rem; }
+    .header p { opacity: 0.9; }
+    .container { max-width: 1000px; margin: 0 auto; padding: 2rem; }
+    .card {
+      background: #1a1a2e;
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      border: 1px solid #2a2a4a;
+    }
+    .card h2 { margin-bottom: 1rem; font-size: 1.25rem; }
+    .status {
+      padding: 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+    }
+    .status.success { background: rgba(34, 197, 94, 0.15); border: 1px solid #22c55e; }
+    .status.warning { background: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; }
+    .status.error { background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+      gap: 1rem;
+      margin: 1rem 0;
+    }
+    .stat {
+      background: #0f0f1a;
+      padding: 1rem;
+      border-radius: 8px;
+      text-align: center;
+    }
+    .stat-value { font-size: 1.75rem; font-weight: bold; color: #6366f1; }
+    .stat-label { font-size: 0.7rem; color: #a0a0a0; text-transform: uppercase; }
+    .script-list {
+      background: #0f0f1a;
+      border-radius: 8px;
+      padding: 1rem;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    .script-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem;
+      border-bottom: 1px solid #2a2a4a;
+      font-size: 0.8rem;
+    }
+    .script-item:last-child { border-bottom: none; }
+    .script-item .status-icon { font-size: 1rem; }
+    .script-item code { color: #a0a0a0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .image-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 1rem;
+    }
+    .image-grid img {
+      width: 100%;
+      height: 120px;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #2a2a4a;
+    }
+    .video-container {
+      position: relative;
+      padding-bottom: 56.25%;
+      background: #2a2a4a;
+      border-radius: 8px;
+      margin: 1rem 0;
+    }
+    .video-container iframe {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 8px;
+    }
+    .note {
+      background: #0f0f1a;
+      padding: 1rem;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      color: #a0a0a0;
+      border-left: 3px solid #6366f1;
+    }
+    footer {
+      text-align: center;
+      padding: 2rem;
+      color: #6a6a8a;
+      font-size: 0.875rem;
+    }
+    .scroll-indicator {
+      text-align: center;
+      padding: 2rem;
+      color: #6366f1;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <h1>⚡ SpeedBoost Demo</h1>
+    <p>Test lazy loading and script deferring</p>
+  </header>
+
+  <div class="container">
+    <!-- Status Card -->
+    <div class="card">
+      <h2>📊 SpeedBoost Status</h2>
+      <div id="status" class="status warning">Checking SpeedBoost...</div>
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-value" id="stat-images">-</div>
+          <div class="stat-label">Images</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-iframes">-</div>
+          <div class="stat-label">Iframes</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-deferred">-</div>
+          <div class="stat-label">Scripts Deferred</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-whitelisted">-</div>
+          <div class="stat-label">Whitelisted</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scripts Status -->
+    <div class="card">
+      <h2>📜 Script Loading Status</h2>
+      <p style="color: #a0a0a0; margin-bottom: 1rem; font-size: 0.875rem;">
+        When "Defer Scripts" is enabled, these scripts load AFTER page render:
+      </p>
+      <div class="script-list" id="script-list">
+        <div class="script-item">
+          <span class="status-icon">⏳</span>
+          <code>Loading...</code>
+        </div>
+      </div>
+    </div>
+
+    <!-- Test Instructions -->
+    <div class="card">
+      <h2>🧪 How to Test</h2>
+      <div class="note">
+        <strong>1. Script Deferring:</strong> Enable "Defer Scripts" in Settings, reload, and check console/Network tab.<br>
+        <strong>2. Lazy Loading:</strong> Scroll down to see images/videos load on demand.<br>
+        <strong>3. Whitelist:</strong> Add patterns like "jquery" to whitelist in Settings.
+      </div>
+    </div>
+
+    <!-- Images Section 1 -->
+    <div class="card">
+      <h2>🖼️ Images (Above Fold)</h2>
+      <div class="image-grid">
+        <img src="https://picsum.photos/300/200?random=1" alt="Image 1">
+        <img src="https://picsum.photos/300/200?random=2" alt="Image 2">
+        <img src="https://picsum.photos/300/200?random=3" alt="Image 3">
+      </div>
+    </div>
+
+    <div class="scroll-indicator">⬇️ Scroll down for more content ⬇️</div>
+    <div style="height: 50vh;"></div>
+
+    <!-- Images Section 2 (Below Fold) -->
+    <div class="card">
+      <h2>🖼️ Images (Below Fold - Lazy Loaded)</h2>
+      <div class="image-grid">
+        <img src="https://picsum.photos/300/200?random=4" alt="Image 4">
+        <img src="https://picsum.photos/300/200?random=5" alt="Image 5">
+        <img src="https://picsum.photos/300/200?random=6" alt="Image 6">
+        <img src="https://picsum.photos/300/200?random=7" alt="Image 7">
+      </div>
+    </div>
+
+    <!-- YouTube Embed -->
+    <div class="card">
+      <h2>🎬 YouTube Embed (Lazy Loaded)</h2>
+      <div class="video-container">
+        <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="YouTube" allowfullscreen></iframe>
+      </div>
+    </div>
+
+    <!-- More Images -->
+    <div class="card">
+      <h2>🖼️ More Images</h2>
+      <div class="image-grid">
+        <img src="https://picsum.photos/300/200?random=8" alt="Image 8">
+        <img src="https://picsum.photos/300/200?random=9" alt="Image 9">
+        <img src="https://picsum.photos/300/200?random=10" alt="Image 10">
+        <img src="https://picsum.photos/300/200?random=11" alt="Image 11">
+      </div>
+    </div>
+  </div>
+
+  <footer>⚡ SpeedBoost Demo | Check browser console for logs</footer>
+
+  <script data-speedboost-ignore>
+    // This script is ignored by SpeedBoost (has data-speedboost-ignore attribute)
+    
+    function updateStats() {
+      const stats = window.SpeedBoost?.getStats?.() || {};
+      
+      document.getElementById('stat-images').textContent = stats.imagesOptimized || 0;
+      document.getElementById('stat-iframes').textContent = stats.iframesOptimized || 0;
+      document.getElementById('stat-deferred').textContent = stats.scriptsDeferred || 0;
+      document.getElementById('stat-whitelisted').textContent = stats.scriptsWhitelisted || 0;
+      
+      // Update script list based on actual queue
+      const scriptList = document.getElementById('script-list');
+      const scripts = [
+        { name: 'jquery.min.js', size: '87KB' },
+        { name: 'lodash.min.js', size: '72KB' },
+        { name: 'moment.min.js', size: '54KB' },
+        { name: 'axios.min.js', size: '42KB' }
+      ];
+      
+      const deferActive = window.__SPEEDBOOST_DEFER_ACTIVE__;
+      const whitelist = window.__SPEEDBOOST_WHITELIST__ || [];
+      
+      function matchesWhitelist(name) {
+        const nameLower = name.toLowerCase();
+        return whitelist.some(pattern => {
+          const patternLower = pattern.toLowerCase().trim();
+          if (!patternLower) return false;
+          if (patternLower.includes('*')) {
+            const regex = new RegExp(patternLower.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*'), 'i');
+            return regex.test(nameLower);
+          }
+          return nameLower.includes(patternLower);
+        });
+      }
+      
+      if (deferActive) {
+        scriptList.innerHTML = scripts.map(s => {
+          const isWhitelisted = matchesWhitelist(s.name);
+          return `
+            <div class="script-item">
+              <span class="status-icon">${isWhitelisted ? '⚪' : '⏳'}</span>
+              <code>${s.name} (${s.size})</code>
+              <span style="color: ${isWhitelisted ? '#f59e0b' : '#22c55e'}; font-size: 0.75rem;">
+                ${isWhitelisted ? 'WHITELISTED' : 'DEFERRED'}
+              </span>
+            </div>
+          `;
+        }).join('');
+      } else {
+        scriptList.innerHTML = scripts.map(s => `
+          <div class="script-item">
+            <span class="status-icon">⚡</span>
+            <code>${s.name} (${s.size})</code>
+            <span style="color: #a0a0a0; font-size: 0.75rem;">NORMAL</span>
+          </div>
+        `).join('');
+      }
+    }
+    
+    function checkStatus() {
+      const statusEl = document.getElementById('status');
+      
+      if (!window.SPEEDBOOST_API_KEY) {
+        statusEl.className = 'status error';
+        statusEl.innerHTML = '❌ <strong>No API Key</strong> - Access this page from the Playground';
+        return;
+      }
+      
+      // Check if SpeedBoost is loaded AND enabled
+      if (window.SpeedBoost && window.SpeedBoost.initialized) {
+        const config = window.SpeedBoost.config;
+        
+        if (!config.enabled) {
+          // SpeedBoost is loaded but disabled
+          statusEl.className = 'status warning';
+          statusEl.innerHTML = `
+            ⏸️ <strong>SpeedBoost Disabled</strong><br>
+            <small>Enable SpeedBoost in Settings to activate optimizations</small>
+          `;
+          // Reset stats
+          document.getElementById('stat-images').textContent = '-';
+          document.getElementById('stat-iframes').textContent = '-';
+          document.getElementById('stat-deferred').textContent = '-';
+          document.getElementById('stat-whitelisted').textContent = '-';
+          return;
+        }
+        
+        // SpeedBoost is active
+        const deferActive = window.__SPEEDBOOST_DEFER_ACTIVE__;
+        statusEl.className = 'status success';
+        statusEl.innerHTML = `
+          ✅ <strong>SpeedBoost Active!</strong><br>
+          <small>
+            Images: ${config.lazyLoadImages ? '✓' : '✗'} | 
+            Videos: ${config.lazyLoadVideos ? '✓' : '✗'} | 
+            Defer JS: ${deferActive ? '✓ (Loader Active)' : (config.deferJs ? '⚠️ (Config only)' : '✗')}
+          </small>
+        `;
+        updateStats();
+      } else if (window.SpeedBoost) {
+        statusEl.className = 'status warning';
+        statusEl.innerHTML = '⏸️ <strong>SpeedBoost Loading...</strong>';
+      } else {
+        statusEl.className = 'status error';
+        statusEl.innerHTML = '❌ <strong>SpeedBoost not loaded</strong> - Check console for errors';
+      }
+    }
+    
+    // Check status with retries
+    let checkCount = 0;
+    function checkWithRetry() {
+      checkStatus();
+      checkCount++;
+      if (checkCount < 5 && (!window.SpeedBoost || !window.SpeedBoost.initialized)) {
+        setTimeout(checkWithRetry, 500);
+      }
+    }
+    
+    setTimeout(checkWithRetry, 500);
+    setInterval(updateStats, 2000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "speedboost-demo",
+  "version": "1.0.0",
+  "description": "Demo page for SpeedBoost performance testing",
+  "main": "speedboost.js",
+  "scripts": {
+    "serve": "serve -p 3030",
+    "start": "serve -p 3030"
+  },
+  "keywords": ["performance", "demo"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "serve": "^14.2.5"
+  }
+}
